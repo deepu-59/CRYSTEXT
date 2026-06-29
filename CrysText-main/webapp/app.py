@@ -384,15 +384,24 @@ def api_get_cif(filename):
     return send_from_directory(CIFS_DIR, filename)
 
 if __name__ == '__main__':
-    # Find free port or default to 5000
-    import socket
-    s = socket.socket(socket.AF_INET, socket.SOCK_STREAM)
-    port = 5000
-    try:
-        s.bind(("127.0.0.1", port))
-        s.close()
-    except socket.error:
-        port = 5001
+    # Check if we are running in a production environment (like Render)
+    prod_port = os.environ.get("PORT")
+    if prod_port:
+        port = int(prod_port)
+        host = '0.0.0.0'
+        debug = False
+    else:
+        # Local development port fallback
+        import socket
+        s = socket.socket(socket.AF_INET, socket.SOCK_STREAM)
+        port = 5000
+        try:
+            s.bind(("127.0.0.1", port))
+            s.close()
+        except socket.error:
+            port = 5001
+        host = '127.0.0.1'
+        debug = True
         
-    print(f"Starting server on http://127.0.0.1:{port}")
-    app.run(host='127.0.0.1', port=port, debug=True)
+    print(f"Starting server on http://{host}:{port}")
+    app.run(host=host, port=port, debug=debug)
