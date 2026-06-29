@@ -1,0 +1,235 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>CrysText Studio | Text-to-Crystal Structure Generator</title>
+    <!-- CSS -->
+    <link rel="stylesheet" href="{{ url_for('static', filename='css/style.css') }}">
+    <!-- FontAwesome for Icons -->
+    <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.4.0/css/all.min.css">
+    <!-- jQuery (Required by 3Dmol.js) -->
+    <script src="https://code.jquery.com/jquery-3.6.4.min.js"></script>
+    <!-- 3Dmol.js CDN -->
+    <script src="https://cdnjs.cloudflare.com/ajax/libs/3dmol/2.0.4/3Dmol-min.js"></script>
+    <!-- JSZip CDN for ZIP file support -->
+    <script src="https://cdnjs.cloudflare.com/ajax/libs/jszip/3.10.1/jszip.min.js"></script>
+</head>
+<body>
+    <div class="container">
+        <!-- Header -->
+        <header>
+            <div class="logo-container">
+                <i class="fa-solid fa-atom logo-icon"></i>
+                <div class="logo-text">
+                    <h1>CrysText Studio</h1>
+                    <span>Generative Crystal Design Suite</span>
+                </div>
+            </div>
+            
+            <div class="status-pill" id="system-status-pill" title="Check connection to hardware components">
+                <span class="status-dot" id="system-status-dot"></span>
+                <span id="system-status-text">System Initializing...</span>
+            </div>
+        </header>
+
+        <!-- Main Layout Grid -->
+        <div class="dashboard-grid">
+            <!-- Left Side: Controls & Logs -->
+            <div class="controls-column">
+                <!-- Generator Card -->
+                <div class="glass-card glow-indigo">
+                    <div class="card-title">
+                        <i class="fa-solid fa-sliders"></i>
+                        Configuration
+                    </div>
+                    
+                    <!-- Engine Selection Tab -->
+                    <label style="display: block; font-size: 0.85rem; font-weight: 500; color: var(--text-muted); margin-bottom: 0.5rem;">Inference Engine</label>
+                    <div class="engine-tabs">
+                        <div class="engine-tab active" data-engine="simulation" title="Generate structural models instantly without GPU/API keys">Simulation</div>
+                        <div class="engine-tab" data-engine="hf_api" title="Query CrysText model using Hugging Face Serverless API">HF API</div>
+                        <div class="engine-tab" data-engine="local" title="Run model locally (Requires Nvidia CUDA GPU)">Local GPU</div>
+                    </div>
+
+                    <!-- Generation Mode Selector -->
+                    <div class="mode-container">
+                        <div class="mode-btn active" data-mode="composition">Text Prompt</div>
+                        <div class="mode-btn" data-mode="ehull">E-hull Conditioning</div>
+                    </div>
+
+                    <!-- Configuration Fields -->
+                    <form id="generator-form">
+                        <!-- Model Path (Only for local & HF API) -->
+                        <div class="form-group" id="model-path-group" style="display: none;">
+                            <label for="model_path">Hugging Face Model Path</label>
+                            <select id="model_path">
+                                <option value="truptimohanty/CrysText" selected>truptimohanty/CrysText (Mistral-7B)</option>
+                                <option value="truptimohanty/CrysText-RL">truptimohanty/CrysText-RL (Reinforcement Learning)</option>
+                                <option value="truptimohanty/CrysText_Ehull_Mistral">truptimohanty/CrysText_Ehull_Mistral</option>
+                                <option value="truptimohanty/CrysText_Ehull_LLaMA">truptimohanty/CrysText_Ehull_LLaMA (Llama-3.1)</option>
+                            </select>
+                            <div class="help-text">Fine-tuned models hosted on Hugging Face hub.</div>
+                        </div>
+
+                        <!-- HF Token (Only for HF API) -->
+                        <div class="form-group" id="hf-token-group" style="display: none;">
+                            <label for="hf_token">Hugging Face API Token (Optional)</label>
+                            <input type="password" id="hf_token" placeholder="hf_xxxx..." autocomplete="current-password">
+                            <div class="help-text">Avoid rate limits by providing a Hugging Face Access Token.</div>
+                        </div>
+
+                        <!-- Composition Input (Mode: Composition) -->
+                        <div id="composition-inputs">
+                            <div class="form-group">
+                                <label for="composition">Chemical Composition</label>
+                                <input type="text" id="composition" value="NdAgHg2" placeholder="e.g. NaCl, SrTiO3, Fe2O3">
+                                <div class="help-text">Enter elemental formula (case sensitive).</div>
+                            </div>
+
+                            <div class="form-group">
+                                <label for="space_group">Space Group Number</label>
+                                <input type="number" id="space_group" value="225" min="1" max="230">
+                                <div class="help-text">Standard space group integers (1 to 230).</div>
+                            </div>
+                        </div>
+
+                        <!-- Ehull Input (Mode: Ehull) -->
+                        <div id="ehull-inputs" style="display: none;">
+                            <div class="form-group">
+                                <label for="ehull_value">Energy Above Convex Hull (eV/atom)</label>
+                                <input type="number" id="ehull_value" value="0.040" min="0.0" max="0.08" step="0.001">
+                                <div class="help-text">Lower values promote greater thermodynamic stability.</div>
+                            </div>
+                        </div>
+
+                        <!-- Generate Button -->
+                        <button type="submit" class="btn btn-primary" id="generate-btn">
+                            <i class="fa-solid fa-wand-magic-sparkles"></i>
+                            Generate Structure
+                        </button>
+                    </form>
+                </div>
+
+                <!-- Console Output Card -->
+                <div class="glass-card console-card">
+                    <div class="card-title">
+                        <i class="fa-solid fa-terminal"></i>
+                        Execution Logs
+                    </div>
+                    <div class="console-output" id="console-log">
+                        <div class="console-line info">System idle. Ready to configure generation parameters.</div>
+                    </div>
+                </div>
+            </div>
+
+            <!-- Right Side: 3D Viewer & Details -->
+            <div class="viewer-column">
+                <div class="glass-card viewer-card glow-cyan">
+                    <div class="viewer-header">
+                        <div class="tab-nav" style="border-bottom: none; margin-bottom: 0;">
+                            <div class="tab-link active" data-tab="viewer-tab">3D Unit Cell</div>
+                            <div class="tab-link" data-tab="code-tab">Raw CIF Code</div>
+                        </div>
+                        
+                        <!-- 3D Control buttons -->
+                        <div class="viewer-controls" id="viewer-controls-bar">
+                            <button class="viewer-btn active" id="btn-sphere" title="Render atoms as spheres">Sphere</button>
+                            <button class="viewer-btn" id="btn-stick" title="Render structures as stick diagrams">Stick</button>
+                            <button class="viewer-btn" id="btn-line" title="Render wireframes">Line</button>
+                            <button class="viewer-btn" id="btn-cell" title="Toggle unit cell boundaries"><i class="fa-solid fa-cube"></i> Unit Cell</button>
+                            <button class="viewer-btn" id="btn-spin" title="Auto-spin structure"><i class="fa-solid fa-arrows-spin"></i> Spin</button>
+                        </div>
+                    </div>
+
+                    <!-- 3D Viewer Tab Content -->
+                    <div id="viewer-tab" class="tab-pane active" style="flex: 1; display: flex; flex-direction: column;">
+                        <div class="canvas-container">
+                            <div id="mol3d"></div>
+                            
+                            <!-- Placeholder Overlay when empty -->
+                            <div class="canvas-overlay" id="canvas-placeholder">
+                                <i class="fa-solid fa-cube"></i>
+                                <p>No crystal structure loaded</p>
+                                <span style="font-size: 0.8rem; color: var(--text-dim);">Trigger "Generate Structure" to visualize.</span>
+                            </div>
+
+                            <!-- Loader overlay -->
+                            <div class="canvas-overlay" id="canvas-loader" style="display: none;">
+                                <div class="atom-loader">
+                                    <div class="atom-nucleus"></div>
+                                    <div class="atom-electron"></div>
+                                    <div class="atom-electron"></div>
+                                    <div class="atom-electron"></div>
+                                </div>
+                                <p id="loader-status-text" style="color: var(--color-secondary);">Running inference engine...</p>
+                            </div>
+                        </div>
+
+                        <!-- Crystal Unit Cell Specifications -->
+                        <div class="properties-grid">
+                            <div class="property-item">
+                                <div class="property-label">Formula</div>
+                                <div class="property-value" id="prop-formula">-</div>
+                            </div>
+                            <div class="property-item">
+                                <div class="property-label">Space Group</div>
+                                <div class="property-value" id="prop-spacegroup">-</div>
+                            </div>
+                            <div class="property-item">
+                                <div class="property-label">Lattice Constants (Å)</div>
+                                <div class="property-value" id="prop-lattice" style="font-size: 0.95rem;">-</div>
+                            </div>
+                            <div class="property-item">
+                                <div class="property-label">Method</div>
+                                <div class="property-value" id="prop-method" style="font-size: 0.95rem; color: var(--color-secondary); text-transform: capitalize;">-</div>
+                            </div>
+                        </div>
+                    </div>
+
+                    <!-- Raw CIF Code Tab Content -->
+                    <div id="code-tab" class="tab-pane">
+                        <div class="code-panel">
+                            <button class="copy-btn" id="btn-copy" title="Copy raw CIF file contents"><i class="fa-regular fa-copy"></i></button>
+                            <pre><code id="raw-cif-code">No CIF generated yet.</code></pre>
+                        </div>
+                        <div style="margin-top: 1rem; display: flex; gap: 1rem;">
+                            <button class="btn btn-secondary" id="btn-download" style="flex: 1;" disabled>
+                                <i class="fa-solid fa-download"></i> Download CIF (ZIP)
+                            </button>
+                            <button class="btn btn-secondary" id="btn-clipboard" style="flex: 1;" disabled>
+                                <i class="fa-solid fa-copy"></i> Copy to Clipboard
+                            </button>
+                        </div>
+                    </div>
+                </div>
+            </div>
+        </div>
+
+        <!-- History Log / Gallery Row -->
+        <section class="history-section">
+            <h2 class="logo-text" style="font-size: 1.4rem; border-bottom: 1px solid rgba(255, 255, 255, 0.05); padding-bottom: 0.5rem; margin-top: 1rem; display: flex; align-items: center; gap: 0.5rem;">
+                <i class="fa-solid fa-clock-rotate-left" style="color: var(--color-secondary);"></i>
+                Generated Crystal Registry
+            </h2>
+            <div class="history-grid" id="history-grid">
+                <!-- Dynamic cards populated here -->
+                <div style="grid-column: 1 / -1; text-align: center; color: var(--text-dim); padding: 2rem;" id="no-history-placeholder">
+                    No entries in the history registry. Generate your first crystal structure!
+                </div>
+            </div>
+        </section>
+    </div>
+
+    <!-- Notification Toast Container -->
+    <div class="toast-container">
+        <div class="toast" id="notification-toast">
+            <i class="fa-solid fa-circle-check" id="toast-icon"></i>
+            <span id="toast-message">Task completed successfully!</span>
+        </div>
+    </div>
+
+    <!-- Javascript Logic -->
+    <script src="{{ url_for('static', filename='js/app.js') }}"></script>
+</body>
+</html>

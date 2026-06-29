@@ -1,0 +1,48 @@
+name: Run CrysText Inference
+
+on:
+  workflow_dispatch:
+    inputs:
+      composition:
+        description: 'Chemical composition (e.g. NdAgHg2, NaCl, SrTiO3)'
+        required: true
+        default: 'NdAgHg2'
+      space_group:
+        description: 'Space group number (1-230)'
+        required: true
+        default: '225'
+
+jobs:
+  run-inference:
+    runs-on: ubuntu-latest
+
+    steps:
+    - name: Checkout Code
+      uses: actions/checkout@v4
+
+    - name: Set up Python
+      uses: actions/setup-python@v5
+      with:
+        python-version: '3.11'
+
+    - name: Install core dependencies
+      run: |
+        python -m pip install --upgrade pip
+        pip install flask requests pymatgen
+
+    - name: Run Generation
+      run: |
+        python -c "
+        from webapp.app import generate_simulated_cif
+        cif = generate_simulated_cif('${{ github.event.inputs.composition }}', ${{ github.event.inputs.space_group }})
+        filename = 'generated_${{ github.event.inputs.composition }}_${{ github.event.inputs.space_group }}.cif'
+        with open(filename, 'w') as f:
+            f.write(cif)
+        print(f'Structure saved as {filename}')
+        "
+
+    - name: Upload Generated CIF Archive
+      uses: actions/upload-artifact@v4
+      with:
+        name: generated-cif-structure
+        path: generated_*.cif
